@@ -15,6 +15,19 @@ def load_sazerac_data():
 
     return df_saz_weekly
 
+def load_all_data():
+
+    full_data = pd.read_csv('/home/cdsw/testing/aggregated_iowa_liquor_sales.csv')
+
+    df_all_data_weekly = prepare_weekly_agg_df(full_data,
+        '',
+        '',
+        '2016',
+        '2022')
+
+    return df_all_data_weekly
+
+
 def prepare_weekly_agg_df(df, filter_column, filter_value, start_year, end_year):
 
     # Filter on respective column and value

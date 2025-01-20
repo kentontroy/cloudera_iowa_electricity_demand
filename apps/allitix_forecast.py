@@ -47,32 +47,73 @@ import plotly.express as px
 import plotly.graph_objects as go
 from statsmodels.tsa.stattools import acf, pacf
 
-from sts.data.iowa_loader import load_sazerac_data
+from sts.data.iowa_loader import load_sazerac_data, load_all_data
+
+# Set Directories
 
 FORECAST_DIRECTORY = "data/iowa_forecasts"
+CUMULATIVE_FORECAST_DIRECTORY = "data/iowa_cumulative_forecasts"
 
-st.title("Sazerac Iowa Sales - 2021 Forecast")
+# Common Functions
 
-def read_forecast(filename):
+def ape(df, model_names):
+    return pd.DataFrame({m: np.abs(df.y - df[m]) / df.y for m in model_names})
+
+def read_forecast(forecast_dir, filename):
     name = filename.split(".")[0]
     df = (
         pd
-        .read_csv(FORECAST_DIRECTORY+"/"+filename)
+        .read_csv(forecast_dir+"/"+filename)
         .rename(columns={"yhat": name})
         .assign(ds=lambda df: pd.to_datetime(df.ds))
     )
     return df
 
-@st.cache(allow_output_mutation=True)
-def load_all_forecasts():
-    df = load_sazerac_data().sort_values("ds")
-    forecast_list = os.listdir(FORECAST_DIRECTORY)
+# @st.cache(allow_output_mutation=True)
+def load_all_forecasts(forecast_dir, df_sorted):
+    forecast_list = os.listdir(forecast_dir)
     for f in forecast_list:
-        df = df.merge(read_forecast(f), on="ds", how='outer')
-    return df
+        df_sorted = df_sorted.merge(read_forecast(forecast_dir, f), on="ds", how='outer')
+    return df_sorted
+
+# Total Liquor Sales
+
+st.title("Total Iowa Liquor Sales - 2021 Forecast")
+
+data_all_loading = st.text("Loading data...")
+df_total = load_all_data().sort_values("ds")
+df_all = load_all_forecasts(CUMULATIVE_FORECAST_DIRECTORY, df_total)
+data_all_loading.text("")
+
+df_all_train = df_all[df_all.ds.dt.year < 2021]
+df_all_2020 = df_all[df_all.ds.dt.year == 2020]
+df_all_2021 = df_all[df_all.ds.dt.year == 2021]
+
+all_model_names = [x for x in df_all.columns if x not in ["ds", "y"]]
+desired_col_order = ['Baseline', 'Inflexible', 'Flexible', 'Flexible_HOL', 'Tuned_HOL', 'Tuned_HOL_Log']
+
+"""
+## Cumulative Forecast Results Review
+The first step we did was look at the total liquor sales in Iowa and looked at ways we can build transparent forecasting models using Cloudera AI. We had data from late 2016 through 2021, used part of the data for training and the rest for testing. Based on our initial analysis, we saw highly accurate results.
+"""
+
+st.write(
+    pd.DataFrame({
+        "2021 Test Accuracy (%)": (100 - (ape(df_all_2021, all_model_names).mean() * 100)).round(2).rename("MAPE")
+    }).transpose().reindex(columns=desired_col_order)
+)
+
+"""
+Next, we wanted to drill down into a specific brand and conduct forecasting for the same period. We decided to choose Sazerac given that the baseline model had relatively lower accuracy.
+"""
+
+# Sazerac Liquor Sales
+
+st.title("Sazerac Iowa Sales - 2021 Forecast")
 
 data_loading = st.text("Loading data...")
-df = load_all_forecasts()
+df_total_saz = load_sazerac_data().sort_values("ds")
+df = load_all_forecasts(FORECAST_DIRECTORY, df_total_saz)
 data_loading.text("")
 
 df_train = df[df.ds.dt.year < 2021]
@@ -82,33 +123,28 @@ df_2021 = df[df.ds.dt.year == 2021]
 model_names = [x for x in df.columns if x not in ["ds", "y"]]
 
 # Define the specific order of column names
-desired_col_order = ['Baseline', 'Inflexible', 'Flexible', 'Flexible_HOL', 'Tuned_HOL', 'Tuned_HOL_Log']
 
 ordered_models = [item for item in desired_col_order if item in model_names]
 
 """
-## Introduction & Objective
-We explored the Sazerac Company's liquor sales data in Iowa and looked at ways we can build transparent forecasting models using Cloudera Machine Learning, and how we can incremenally improve these models. We had data from late 2016 through 2021, used part of the data for training and the rest for testing.
+We explored the Sazerac Company's liquor sales data in Iowa and looked at ways we can build transparent forecasting models using Cloudera AI, and how we can incremenally improve these models. Similar to what we had for forecasting cumulative sales, we had data from late 2016 through 2021, used part of the data for training and the rest for testing.
 """
 
 f"""
 ## Model comparison
-We used {len(model_names)} different forecasting models. Here is a comparison of their MAPE.
+We used {len(model_names)} different forecasting models. Here is a comparison of their accuracy (Inverse MAPE).
 Using 2021 as the test year and the whole data set through 2020 for training, we compared forecasted vs true values.
 """
 
-def ape(df):
-    return pd.DataFrame({m: np.abs(df.y - df[m]) / df.y for m in model_names})
-
 st.write(
     pd.DataFrame({
-        "2021 Test MAPE (%)": (ape(df_2021).mean() * 100).rename("MAPE")
+        "2021 Test Accuracy (%)": (100 - (ape(df_2021, model_names).mean() * 100)).round(2).rename("MAPE")
     }).transpose().reindex(columns=desired_col_order)
 )
 
 """
 As you can see above, we have model transparency and can incrementally improve the model using techniques such as:
-- Hyper parameter finetuning
+- Hyper parameter finetuning for weekly and monthly seasonality
 - US holidays
 - Log scale to handle huge deviations
 """
@@ -117,7 +153,7 @@ As you can see above, we have model transparency and can incrementally improve t
 """
 ---
 ## Model drill-down
-We look deeper into each model individually, and examine statisticsdeviations.
+We look deeper into each model individually, and examine statistical deviations.
 """
 
 active_model = st.selectbox("Model", ordered_models)
